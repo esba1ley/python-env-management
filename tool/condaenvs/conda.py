@@ -68,10 +68,13 @@ class Conda:
         )
 
     def pip_install(self, name: str, requirements: Sequence[str]) -> Result:
-        """Install pip ``requirements`` into environment ``name``."""
+        """Install pip ``requirements`` into environment ``name``.
+
+        ``--no-input`` keeps unattended runs from ever prompting.
+        """
         return self._run(
             [self._mamba, "run", "-n", name, "python", "-m", "pip",
-             "install", *requirements]
+             "install", "--no-input", *requirements]
         )
 
     def export(self, name: str) -> str:

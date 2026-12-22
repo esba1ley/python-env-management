@@ -96,7 +96,7 @@ def test_pip_install():
     conda.pip_install("esb313", ["ct3", "git+https://example.invalid/x.git"])
     assert fake.calls == [
         ["mamba", "run", "-n", "esb313", "python", "-m", "pip", "install",
-         "ct3", "git+https://example.invalid/x.git"]
+         "--no-input", "ct3", "git+https://example.invalid/x.git"]
     ]
 
 

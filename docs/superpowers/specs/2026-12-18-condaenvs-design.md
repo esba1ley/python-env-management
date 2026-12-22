@@ -199,13 +199,11 @@ touches any other environment. `base` is handled only as described below.
    coverage) is reported as "not yet available", not as an error that fails
    the run. (Builder decides the exact classification heuristic.)
 3. On success: remove `<env>`, then move `<env>__new` to `<env>`. The
-   brief window between the two is accepted. (Builder decides between
-   `conda rename` and an equivalent; whichever is used must leave a usable
-   `<env>` or a clear report if interrupted.)
-   The tool clones `<env>__new` to `<env>` with `mamba create --clone`, then
-   reinstalls the spec's pip entries into the clone and removes `<env>__new`:
-   `conda rename` breaks on epoch-versioned packages and a mamba clone drops
-   pip-installed packages.
+   brief window between the two is accepted; the move must leave a usable
+   `<env>` or a clear report if interrupted. The tool clones `<env>__new` to
+   `<env>` with `mamba create --clone`, then reinstalls the spec's pip entries
+   into the clone and removes `<env>__new`: `conda rename` breaks on
+   epoch-versioned packages and a mamba clone drops pip-installed packages.
 
 ### Snapshots
 

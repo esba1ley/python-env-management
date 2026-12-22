@@ -29,7 +29,8 @@ SPEC_PIP = (
 CLONE_CALL = ["mamba", "create", "-y", "-n", "sci313", "--clone",
               "sci313__new"]
 PIP_CALL = ["mamba", "run", "-n", "sci313", "python", "-m", "pip",
-            "install", "six", "git+https://example.invalid/x.git"]
+            "install", "--no-input", "six",
+            "git+https://example.invalid/x.git"]
 RM_NEW = ["conda", "env", "remove", "-y", "-n", "sci313__new"]
 RM_OLD = ["conda", "env", "remove", "-y", "-n", "sci313"]
 CLEAN = ["conda", "clean", "-y", "--tarballs", "--packages"]
