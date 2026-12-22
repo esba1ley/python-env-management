@@ -66,14 +66,19 @@ the hostname nor home paths belong in the repository.
 ## One-time repository step
 
 Protect `develop` and `main` with a ruleset that requires a pull
-request, blocks force-pushes and deletion, and has no bypass actors:
+request, blocks force-pushes and deletion, and lets only the repository
+admin role bypass it. The admin (Erik) can still push local merges to
+`develop` and `main`; deploy keys are not admins, so a compromised host can
+only create branches:
 
     gh api repos/esba1ley/python-env-management/rulesets --method POST --input - <<'JSON'
     {
       "name": "protect-develop-and-main",
       "target": "branch",
       "enforcement": "active",
-      "bypass_actors": [],
+      "bypass_actors": [
+        {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+      ],
       "conditions": {
         "ref_name": {
           "include": ["refs/heads/develop", "refs/heads/main"],
