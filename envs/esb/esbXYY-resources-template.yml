@@ -1,0 +1,15 @@
+channels:
+  - conda-forge
+dependencies:
+  - glue-vispy-viewers
+  - graphviz
+  - ipympl
+  - jupyter
+  - npx
+  - numbers-parser
+  - pvextractor
+  - tokyocabinet
+  - pip:
+      - calmap
+      - git+https://github.com/esba1ley/bitscope-bs10u-Python-API-and-Qt-UI.git@v1.0.1
+      - git+https://github.com/esba1ley/golfball.git@v1.0.0

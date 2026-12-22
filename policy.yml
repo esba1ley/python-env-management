@@ -1,0 +1,5 @@
+primary: "3.13"      # most recent version out of full bugfix support (PEP 602)
+older: 2             # carry primary-2 .. primary-1
+newer: 1             # carry primary+1
+levels: [dev, sci, esb]   # build order; each level stacks on the previous
+branch_user: esbailey     # <user> in snapshot branch names

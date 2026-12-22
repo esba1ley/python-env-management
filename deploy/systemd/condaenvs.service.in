@@ -1,0 +1,8 @@
+[Unit]
+Description=Sync standard conda environments and push snapshots
+
+[Service]
+Type=oneshot
+Environment=PATH=@PATH@
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/bin/condaenvs sync --unattended

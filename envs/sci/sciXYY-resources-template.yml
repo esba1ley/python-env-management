@@ -1,0 +1,21 @@
+channels:
+  - conda-forge
+dependencies:
+  - h5py
+  - hdf5
+  - ipython
+  - matplotlib
+  - numba
+  - numexpr
+  - numpy
+  - opencv
+  - pandas
+  - pytables
+  - pytorch
+  - pywavelets
+  - scikit-learn
+  - scipy
+  - seaborn
+  - statsmodels
+  - sympy
+  - torchvision
