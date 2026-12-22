@@ -202,6 +202,10 @@ touches any other environment. `base` is handled only as described below.
    brief window between the two is accepted. (Builder decides between
    `conda rename` and an equivalent; whichever is used must leave a usable
    `<env>` or a clear report if interrupted.)
+   The tool clones `<env>__new` to `<env>` with `mamba create --clone`, then
+   reinstalls the spec's pip entries into the clone and removes `<env>__new`:
+   `conda rename` breaks on epoch-versioned packages and a mamba clone drops
+   pip-installed packages.
 
 ### Snapshots
 
