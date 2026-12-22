@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from condaenvs.conda import Conda, CondaError
@@ -66,8 +67,9 @@ class Outcome:
     result : Result or None
         The failing command for ``failed`` and ``unavailable``.
     old_removed : bool
-        The old environment was removed but the new build could not be
-        moved into its place, so ``name`` no longer exists.
+        ``name`` is gone or incomplete and must not be snapshotted: the
+        old environment was removed but the new build could not be
+        cloned into its place, or the clone lacks its pip packages.
     """
 
     kind: Kind
@@ -130,6 +132,12 @@ def rebuild_and_swap(
         swap itself fails, ``failed`` carries the command that did, and
         the new build is kept under its temporary name (the only build
         known to be good); its stderr says so.
+
+    Notes
+    -----
+    The swap clones the build with mamba and then reinstalls the spec's
+    pip entries: ``conda rename`` fails on packages with a version
+    epoch, and a mamba clone drops pip-installed packages.
     """
     tmp = temp_name(name)
     if tmp in installed:
@@ -153,17 +161,40 @@ def rebuild_and_swap(
         if not old.ok:
             note = f"the new build was kept in {tmp}"
             return Outcome("failed", _annotate(old, note))
-    moved = conda.rename(tmp, name)
-    if not moved.ok:
+    cloned = conda.clone(tmp, name)
+    if not cloned.ok:
+        conda.remove(name)  # a partial clone; the build in tmp is kept
         note = (
             f"{name} was removed; the new build is in {tmp}"
             if name in installed
             else f"the new build is in {tmp}"
         )
         return Outcome(
-            "failed", _annotate(moved, note), old_removed=name in installed
+            "failed", _annotate(cloned, note), old_removed=name in installed
         )
+    pip = _pip_entries(spec_text)
+    if pip:
+        installed_pip = conda.pip_install(name, pip)
+        if not installed_pip.ok:
+            note = (
+                f"{name} is missing its pip packages; the complete build "
+                f"is in {tmp}"
+            )
+            return Outcome(
+                "failed", _annotate(installed_pip, note), old_removed=True
+            )
+    # A failed removal leaves a stray that the next run discards.
+    conda.remove(tmp)
     return Outcome("rebuilt" if name in installed else "created")
+
+
+def _pip_entries(spec_text: str) -> list[str]:
+    """Return the pip entries of a rendered spec, in order."""
+    data = YAML(typ="safe").load(spec_text) or {}
+    for dep in data.get("dependencies") or []:
+        if isinstance(dep, dict):
+            return [str(p) for p in dep.get("pip") or []]
+    return []
 
 
 def _annotate(result: Result, note: str) -> Result:

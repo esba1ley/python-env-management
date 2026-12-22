@@ -1,6 +1,7 @@
 """Thin client over the ``conda`` and ``mamba`` executables."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from condaenvs.runner import Result, Runner
@@ -56,9 +57,25 @@ class Conda:
         """Remove environment ``name``."""
         return self._run([self._conda, "env", "remove", "-y", "-n", name])
 
-    def rename(self, old: str, new: str) -> Result:
-        """Rename environment ``old`` to ``new``."""
-        return self._run([self._conda, "rename", "-n", old, new])
+    def clone(self, src: str, dst: str) -> Result:
+        """Create environment ``dst`` as a clone of ``src`` with mamba.
+
+        Unlike ``conda rename``, this handles packages with a version
+        epoch; it does not carry over pip-installed packages.
+        """
+        return self._run(
+            [self._mamba, "create", "-y", "-n", dst, "--clone", src]
+        )
+
+    def pip_install(self, name: str, requirements: Sequence[str]) -> Result:
+        """Install pip ``requirements`` into environment ``name``.
+
+        ``--no-input`` keeps unattended runs from ever prompting.
+        """
+        return self._run(
+            [self._mamba, "run", "-n", name, "python", "-m", "pip",
+             "install", "--no-input", *requirements]
+        )
 
     def export(self, name: str) -> str:
         """Return the build-free YAML export of environment ``name``.

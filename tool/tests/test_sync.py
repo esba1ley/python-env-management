@@ -20,7 +20,19 @@ TODAY = date(2026, 12, 18)
 HOME = "/home/tester"
 CREATE = ("mamba", "env", "create")
 REMOVE = ("conda", "env", "remove")
-RENAME = ("conda", "rename")
+CLONE = ("mamba", "create")
+PIP = ("mamba", "run")
+SPEC_PIP = (
+    "name: sci313\ndependencies:\n  - python\n  - pip\n"
+    "  - pip:\n    - six\n    - git+https://example.invalid/x.git\n"
+)
+CLONE_CALL = ["mamba", "create", "-y", "-n", "sci313", "--clone",
+              "sci313__new"]
+PIP_CALL = ["mamba", "run", "-n", "sci313", "python", "-m", "pip",
+            "install", "--no-input", "six",
+            "git+https://example.invalid/x.git"]
+RM_NEW = ["conda", "env", "remove", "-y", "-n", "sci313__new"]
+RM_OLD = ["conda", "env", "remove", "-y", "-n", "sci313"]
 CLEAN = ["conda", "clean", "-y", "--tarballs", "--packages"]
 TEMPLATES = {
     "envs/dev/devXYY-resources-template.yml": (
@@ -75,7 +87,8 @@ def fake_conda(
         (("conda", "env", "list", "--json"), ok(json.dumps({"envs": envs}))),
         (CREATE, create or ok()),
         (REMOVE, ok()),
-        (RENAME, ok()),
+        (CLONE, ok()),
+        (PIP, ok()),
         (("conda", "env", "export"), export_of),
         (
             ("conda", "update", "-n", "base", "--dry-run"),
@@ -130,17 +143,30 @@ def mentions(fake: FakeRunner, word: str) -> list[list[str]]:
 def test_swap_order(tmp_path):
     conda, fake = fake_conda()
     out = rebuild_and_swap(
-        conda, "sci313", "name: sci313\n", tmp_path,
+        conda, "sci313", SPEC_PIP, tmp_path,
         installed={"sci313"}, new_version=False,
     )
     assert out.kind == "rebuilt"
     assert out.result is None
-    create, remove, rename = fake.calls
+    create, remove, clone, pip, remove_new = fake.calls
     assert create[:3] == list(CREATE)
     assert create[create.index("-n") + 1] == "sci313__new"
-    assert remove == ["conda", "env", "remove", "-y", "-n", "sci313"]
-    assert rename == ["conda", "rename", "-n", "sci313__new", "sci313"]
+    assert remove == RM_OLD
+    assert clone == CLONE_CALL
+    assert pip == PIP_CALL
+    assert remove_new == RM_NEW
     assert list(tmp_path.iterdir()) == []
+
+
+def test_swap_without_pip_entries_skips_pip(tmp_path):
+    conda, fake = fake_conda()
+    out = rebuild_and_swap(
+        conda, "sci313", "name: sci313\ndependencies:\n  - python\n",
+        tmp_path, installed={"sci313"}, new_version=False,
+    )
+    assert out.kind == "rebuilt"
+    assert fake.calls[1:] == [RM_OLD, CLONE_CALL, RM_NEW]
+    assert not [c for c in fake.calls if tuple(c[:2]) == PIP]
 
 
 def test_stray_new_discarded(tmp_path):
@@ -150,11 +176,9 @@ def test_stray_new_discarded(tmp_path):
         installed={"sci313__new"}, new_version=False,
     )
     assert out.kind == "created"
-    assert fake.calls[0] == ["conda", "env", "remove", "-y", "-n",
-                             "sci313__new"]
+    assert fake.calls[0] == RM_NEW
     assert fake.calls[1][:3] == list(CREATE)
-    assert fake.calls[2] == ["conda", "rename", "-n", "sci313__new",
-                             "sci313"]
+    assert fake.calls[2:] == [CLONE_CALL, RM_NEW]
 
 
 def test_failure_keeps_old(tmp_path):
@@ -165,15 +189,14 @@ def test_failure_keeps_old(tmp_path):
     )
     assert out.kind == "failed"
     assert "nothing provides" in out.result.stderr
-    assert ["conda", "env", "remove", "-y", "-n", "sci313"] not in fake.calls
-    assert ["conda", "env", "remove", "-y", "-n", "sci313__new"] in fake.calls
-    assert not mentions(fake, "rename")
+    assert RM_OLD not in fake.calls
+    assert RM_NEW in fake.calls
+    assert CLONE_CALL not in fake.calls
 
 
 def test_old_remove_failure_keeps_new(tmp_path):
     conda, fake = fake_conda(
-        extra=[(("conda", "env", "remove", "-y", "-n", "sci313"),
-                fail("busy"))]
+        extra=[(tuple(RM_OLD), fail("busy"))]
     )
     out = rebuild_and_swap(
         conda, "sci313", "name: sci313\n", tmp_path,
@@ -183,28 +206,83 @@ def test_old_remove_failure_keeps_new(tmp_path):
     assert not out.old_removed
     assert len(fake.calls) == 2
     assert fake.calls[0][:3] == list(CREATE)
-    assert fake.calls[1] == ["conda", "env", "remove", "-y", "-n", "sci313"]
+    assert fake.calls[1] == RM_OLD
     assert "busy" in out.result.stderr
     assert "the new build was kept in sci313__new" in out.result.stderr
 
 
-def test_rename_failure_reports_removed_old(tmp_path):
-    conda, fake = fake_conda(extra=[(RENAME, fail("rename broke"))])
+def test_clone_failure_reports_removed_old(tmp_path):
+    conda, fake = fake_conda(extra=[(CLONE, fail("clone broke"))])
     out = rebuild_and_swap(
-        conda, "sci313", "name: sci313\n", tmp_path,
+        conda, "sci313", SPEC_PIP, tmp_path,
         installed={"sci313"}, new_version=False,
     )
     assert out.kind == "failed"
     assert out.old_removed
-    assert len(fake.calls) == 3
     assert fake.calls[0][:3] == list(CREATE)
-    assert fake.calls[1] == ["conda", "env", "remove", "-y", "-n", "sci313"]
-    assert fake.calls[2] == ["conda", "rename", "-n", "sci313__new",
-                             "sci313"]
+    # The partial clone is removed; the good build is kept.
+    assert fake.calls[1:] == [RM_OLD, CLONE_CALL, RM_OLD]
+    assert "clone broke" in out.result.stderr
     assert (
         "sci313 was removed; the new build is in sci313__new"
         in out.result.stderr
     )
+
+
+def test_clone_failure_on_new_env(tmp_path):
+    conda, fake = fake_conda(extra=[(CLONE, fail("clone broke"))])
+    out = rebuild_and_swap(
+        conda, "sci313", SPEC_PIP, tmp_path,
+        installed=set(), new_version=False,
+    )
+    assert out.kind == "failed"
+    assert not out.old_removed
+    assert fake.calls[1:] == [CLONE_CALL, RM_OLD]
+    assert "the new build is in sci313__new" in out.result.stderr
+    assert "was removed" not in out.result.stderr
+
+
+def test_clone_failure_ignores_cleanup_failure(tmp_path):
+    conda, fake = fake_conda(
+        extra=[(CLONE, fail("clone broke")),
+               (tuple(RM_OLD), lambda argv: (
+                   ok() if fake.calls.count(RM_OLD) == 1 else fail("gone")))]
+    )
+    out = rebuild_and_swap(
+        conda, "sci313", SPEC_PIP, tmp_path,
+        installed={"sci313"}, new_version=False,
+    )
+    assert out.kind == "failed"
+    assert "clone broke" in out.result.stderr
+    assert "gone" not in out.result.stderr
+
+
+def test_pip_failure_keeps_new(tmp_path):
+    conda, fake = fake_conda(extra=[(PIP, fail("pip broke"))])
+    out = rebuild_and_swap(
+        conda, "sci313", SPEC_PIP, tmp_path,
+        installed={"sci313"}, new_version=False,
+    )
+    assert out.kind == "failed"
+    assert out.old_removed
+    assert fake.calls[1:] == [RM_OLD, CLONE_CALL, PIP_CALL]
+    assert RM_NEW not in fake.calls
+    assert "pip broke" in out.result.stderr
+    assert (
+        "sci313 is missing its pip packages; the complete build is in "
+        "sci313__new" in out.result.stderr
+    )
+
+
+def test_new_removal_failure_still_succeeds(tmp_path):
+    conda, fake = fake_conda(extra=[(tuple(RM_NEW), fail("busy"))])
+    out = rebuild_and_swap(
+        conda, "sci313", SPEC_PIP, tmp_path,
+        installed={"sci313"}, new_version=False,
+    )
+    assert out.kind == "rebuilt"
+    assert out.result is None
+    assert fake.calls[-1] == RM_NEW
 
 
 # run_sync without git ---------------------------------------------------
@@ -251,10 +329,10 @@ def test_failure_on_installed_env_fails_run(tmp_path, repo):
     assert (repo / snapshot_relpath("dev", "3.13", "osx-arm64")).exists()
 
 
-def test_rename_failure_not_snapshotted(tmp_path, repo):
+def test_clone_failure_not_snapshotted(tmp_path, repo):
     conda, fake = fake_conda(
         installed=["dev313", "sci313"],
-        extra=[(("conda", "rename", "-n", "sci313__new"), fail("nope"))],
+        extra=[(CLONE + ("-y", "-n", "sci313"), fail("nope"))],
     )
     report = sync(tmp_path, conda)
     (failure,) = report.failed
@@ -265,6 +343,25 @@ def test_rename_failure_not_snapshotted(tmp_path, repo):
     assert ["conda", "env", "export", "-n", "sci313", "--no-builds"] not in (
         fake.calls
     )
+    assert report.rebuilt == ["dev313"]
+
+
+def test_pip_failure_not_snapshotted(tmp_path, repo):
+    (repo / "envs/sci/sciXYY-resources-template.yml").write_text(
+        "dependencies:\n  - pip\n  - pip:\n    - six\n"
+    )
+    conda, fake = fake_conda(
+        installed=["dev313", "sci313"],
+        extra=[(PIP + ("-n", "sci313"), fail("pip broke"))],
+    )
+    report = sync(tmp_path, conda)
+    (failure,) = report.failed
+    assert failure.env == "sci313"
+    assert "sci313 is missing its pip packages" in failure.tail
+    assert ["conda", "env", "export", "-n", "sci313", "--no-builds"] not in (
+        fake.calls
+    )
+    assert RM_NEW not in fake.calls
     assert report.rebuilt == ["dev313"]
 
 

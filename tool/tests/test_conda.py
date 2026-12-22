@@ -83,10 +83,21 @@ def test_remove():
     ]
 
 
-def test_rename():
-    conda, fake = make((("conda",), ok()))
-    conda.rename("a", "b")
-    assert fake.calls == [["conda", "rename", "-n", "a", "b"]]
+def test_clone():
+    conda, fake = make((("mamba",), ok()))
+    conda.clone("dev313__new", "dev313")
+    assert fake.calls == [
+        ["mamba", "create", "-y", "-n", "dev313", "--clone", "dev313__new"]
+    ]
+
+
+def test_pip_install():
+    conda, fake = make((("mamba",), ok()))
+    conda.pip_install("esb313", ["ct3", "git+https://example.invalid/x.git"])
+    assert fake.calls == [
+        ["mamba", "run", "-n", "esb313", "python", "-m", "pip", "install",
+         "--no-input", "ct3", "git+https://example.invalid/x.git"]
+    ]
 
 
 def test_export():
@@ -158,18 +169,34 @@ def test_fake_runner_unmatched():
     reason="set CONDAENVS_INTEGRATION=1 to run against real conda",
 )
 def test_integration_roundtrip(tmp_path):
+    """Build, clone and pip-reinstall, as rebuild-and-swap does.
+
+    ``x264`` carries a version epoch (``1!...``), which ``conda rename``
+    cannot clone; ``six`` stands in for pip-only packages, which a mamba
+    clone drops.
+    """
     base = Path.home() / "miniforge3"
     conda = Conda(subprocess_runner, base)
     new, final = "condaenvs_itest__new", "condaenvs_itest"
     spec = tmp_path / "spec.yml"
     spec.write_text(
         "name: ignored\nchannels:\n  - conda-forge\ndependencies:\n"
-        "  - zlib\n"
+        "  - python=3.12\n  - x264\n  - pip\n  - pip:\n    - six\n"
     )
     try:
         assert conda.create(new, spec).ok
-        assert conda.rename(new, final).ok
-        assert "zlib=" in conda.export(final)
+        cloned = conda.clone(new, final)
+        assert cloned.ok, cloned.stderr
+        assert conda.pip_install(final, ["six"]).ok
+        listed = subprocess_runner(
+            [str(base / "bin" / "conda"), "list", "-n", final, "x264"]
+        )
+        assert "x264" in listed.stdout
+        shown = subprocess_runner(
+            [str(base / "bin" / "mamba"), "run", "-n", final,
+             "python", "-m", "pip", "show", "six"]
+        )
+        assert shown.ok, shown.stderr
     finally:
         names = conda.env_names()
         for name in (new, final):

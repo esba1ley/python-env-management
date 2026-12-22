@@ -27,8 +27,8 @@ Package `tool/condaenvs/`:
 - `render.py` — stacks level templates into one environment spec. **fixed**
 - `naming.py` — environment, snapshot, archive and branch names; ownership
   matching. **fixed**
-- `conda.py` — thin client over `conda`/`mamba` (list, create, rename,
-  remove, export, dry-run update). **fixed**
+- `conda.py` — thin client over `conda`/`mamba` (list, create, clone,
+  pip install, remove, export, dry-run update). **fixed**
 - `runner.py` — the single place external commands run; tests substitute a
   fake. **fixed**
 - `snapshot.py` — post-processes exports (drops `prefix:`). **fixed**
@@ -70,6 +70,9 @@ Repository data and delivery:
   (which lives in `dev`). **fixed**
 - Rebuild and swap rather than update in place: a failed build leaves the
   working environment; results always match the template. **fixed**
+- Swap = mamba clone + pip reinstall of the spec's pip entries, because
+  `conda rename` breaks on epoch-versioned packages and a mamba clone drops
+  pip packages. **fixed**
 - Version-only snapshots, one file per platform; no build strings. **fixed**
 - Per-host, per-run branch with an opaque host ID, reviewed and merged by a
   human; never `develop`/`main`, no history rewrite. **fixed**
